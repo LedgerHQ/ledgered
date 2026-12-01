@@ -1,3 +1,4 @@
+import shlex
 from enum import IntEnum, StrEnum, auto
 from pathlib import Path
 from typing import cast
@@ -7,9 +8,16 @@ import tomli
 from github import ContentFile as PyContentFile
 from github import Github as PyGithub
 from github import Repository as PyRepository
-from github.GithubException import GithubException
+from github.GithubException import GithubException, UnknownObjectException
 
 from ledgered.manifest import MANIFEST_FILE_NAME, Manifest
+from ledgered.manifest.build_system import (
+    CARGO_FILE_NAME,
+    CMAKE_FILE_NAME,
+    MAKE_FILE_NAME,
+    cmake_app_arguments,
+    is_cmake_app,
+)
 
 LEDGER_ORG_NAME = "ledgerhq"
 APP_PLUGIN_PREFIX = "app-plugin-"
@@ -24,6 +32,33 @@ APP_PLUGIN_PREFIX = "app-plugin-"
 RUST_VARIANT_PARAM = "--features"
 RUST_VARIANT_DEFAULT = "default"
 RUST_VARIANT_PREFIX = "variant_"
+
+# Keywords of the SDK `ledger_app()` CMake function, which end a multi-valued argument list.
+CMAKE_LEDGER_APP_KEYWORDS = frozenset(
+    {
+        "NAME",
+        "COPYRIGHT",
+        "VARIANT_PARAM",
+        "VARIANTS",
+        "GLYPHS_DIR",
+        "ICON_HOME_NANO",
+        "ICON_NANOX",
+        "ICON_NANOS2",
+        "ICON_STAX",
+        "ICON_FLEX",
+        "ICON_APEX_P",
+        "ICON_APEX_M",
+        "CUSTOM_APP_FLAGS",
+        "APP_STORAGE_SIZE",
+        "PERMISSIONS",
+        "FEATURES",
+        "DISABLE",
+        "EXCLUDE_SOURCES",
+        "INCLUDE_DIRS",
+        "CURVES",
+        "PATHS",
+    }
+)
 
 
 class Condition(IntEnum):
@@ -52,6 +87,7 @@ class AppRepository(PyRepository.Repository):
         super().__init__(*args, **kwargs)
         self._manifest: Manifest | None = None
         self._makefile: str | None = None
+        self._cmake: bool | None = None
         self._branch: str = self.default_branch
         self._variant_param: str | None = None
         self._variant_values: list[str] = []
@@ -76,20 +112,40 @@ class AppRepository(PyRepository.Repository):
     def makefile_path(self) -> Path:
         location = self.manifest.app.build_directory
         if self.manifest.app.is_rust:
-            location /= "Cargo.toml"
+            location /= CARGO_FILE_NAME
+        elif self._is_cmake():
+            location /= CMAKE_FILE_NAME
         else:
-            location /= "Makefile"
+            location /= MAKE_FILE_NAME
         return location
 
     @property
     def makefile(self) -> str:
+        """Content of the app build file: Makefile, CMakeLists.txt or Cargo.toml"""
+        path = self.makefile_path
         if self._makefile is None:
-            # paths on Windows contain "\" which are not compatible with GitHub remote paths
-            makefile = self.get_contents(str(self.makefile_path).replace("\\", "/"), ref=self.current_branch)
-            # `get_contents` can return a list, but here there can only be one Makefile / Cargo.toml
-            assert isinstance(makefile, PyContentFile.ContentFile)
-            self._makefile = makefile.decoded_content.decode()
+            self._makefile = self._get_file_content(path)
         return self._makefile
+
+    def _get_file_content(self, path: Path) -> str:
+        # paths on Windows contain "\" which are not compatible with GitHub remote paths
+        content = self.get_contents(str(path).replace("\\", "/"), ref=self.current_branch)
+        # `get_contents` can return a list, but here there can only be one Makefile / CMakeLists.txt / Cargo.toml
+        assert isinstance(content, PyContentFile.ContentFile)
+        return content.decoded_content.decode()
+
+    def _is_cmake(self) -> bool:
+        """Whether the C app builds with the SDK CMake `ledger_app()`, instead of a Makefile"""
+        if self._cmake is None:
+            self._cmake = False
+            try:
+                content = self._get_file_content(self.manifest.app.build_directory / CMAKE_FILE_NAME)
+            except UnknownObjectException:
+                return False
+            if is_cmake_app(content):
+                self._cmake = True
+                self._makefile = content
+        return self._cmake
 
     @property
     def variants(self) -> list[str]:
@@ -113,17 +169,20 @@ class AppRepository(PyRepository.Repository):
         # invalidating previously fetched info, as they may differ on another branch
         self._manifest = None
         self._makefile = None
+        self._cmake = None
         self._variant_param = None
         self._variant_values.clear()
 
     def _set_variants(self) -> None:
         """Extracts the variants from the app build file.
 
-        C apps declare them in their Makefile, Rust apps in their Cargo.toml
+        C apps declare them in their Makefile or their CMakeLists.txt, Rust apps in their Cargo.toml
         (`self.makefile` returns the relevant file content for each).
         """
         if self.manifest.app.is_rust:
             self._set_rust_variants()
+        elif is_cmake_app(self.makefile):
+            self._set_cmake_variants()
         else:
             self._set_makefile_variants()
 
@@ -157,6 +216,37 @@ class AppRepository(PyRepository.Repository):
         if variants:
             self._variant_param = RUST_VARIANT_PARAM
             self._variant_values = variants
+
+    def _set_cmake_variants(self) -> None:
+        """Extracts the variants from the `ledger_app()` call of the app CMakeLists.txt"""
+        arguments = cmake_app_arguments(self.makefile)
+        if arguments is None:
+            return
+        try:
+            tokens = shlex.split(arguments, comments=True)
+        except ValueError:
+            return
+
+        for index, token in enumerate(tokens):
+            if token == "VARIANT_PARAM" and index + 1 < len(tokens):
+                self._variant_param = tokens[index + 1].rstrip(")")
+            elif token == "VARIANTS":
+                values = []
+                for value in tokens[index + 1 :]:
+                    if value in CMAKE_LEDGER_APP_KEYWORDS:
+                        break
+                    end = value.endswith(")")
+                    value = value.rstrip(")")
+                    if value:
+                        values.append(value)
+                    if end:
+                        break
+                if not any(value.startswith("${") for value in values):
+                    self._variant_values = values
+
+        if self._variant_param is None or not self._variant_values:
+            self._variant_param = None
+            self._variant_values = []
 
     def _set_makefile_variants(self) -> None:
         """Extracts the variants from the app Makefile"""

@@ -1,6 +1,6 @@
 from pathlib import Path
 from unittest import TestCase
-from unittest.mock import MagicMock, PropertyMock, patch
+from unittest.mock import MagicMock, PropertyMock, call, patch
 
 from github import ContentFile as PyContentFile
 from github.GithubException import GithubException, UnknownObjectException
@@ -91,6 +91,68 @@ class TestAppRepository(TestCase):
         self.assertIsNone(app_repo._set_variants())
 
         # `$(COIN)` can not be interpreted from Ledgered, so the variants can not be parsed
+        self.assertIsNone(app_repo._variant_param)
+        self.assertListEqual(app_repo._variant_values, [])
+
+    CMAKE_LEDGER_APP = """
+cmake_minimum_required(VERSION ${LEDGER_CMAKE_MINIMUM_VERSION})
+project(app-foo VERSION 1.0.0 LANGUAGES C)
+include($ENV{BOLOS_SDK}/cmake/LedgerApp.cmake)
+
+ledger_app(
+    NAME        "Foo"
+    COPYRIGHT   "(c) 2026 Ledger SAS"
+    # Application variants, selected with -DCOIN=<variant>
+    VARIANT_PARAM COIN
+    VARIANTS      %s
+    CURVES      secp256k1
+    PATHS       "44'/1'"   # purpose=coin(44)
+)
+"""
+
+    def test__set_variants_cmake(self):
+        self._set_makefile(self.CMAKE_LEDGER_APP % "ACA ACA_XL")
+        app_repo = self._get_repo(is_rust=False)
+
+        self.assertIsNone(app_repo._set_variants())
+
+        self.assertEqual(app_repo._variant_param, "COIN")
+        self.assertListEqual(app_repo._variant_values, ["ACA", "ACA_XL"])
+
+    def test__set_variants_cmake_multiline(self):
+        self._set_makefile(self.CMAKE_LEDGER_APP % "ACA\n      ACA_XL")
+        app_repo = self._get_repo(is_rust=False)
+
+        self.assertIsNone(app_repo._set_variants())
+
+        self.assertEqual(app_repo._variant_param, "COIN")
+        self.assertListEqual(app_repo._variant_values, ["ACA", "ACA_XL"])
+
+    def test__set_variants_cmake_last_argument(self):
+        self._set_makefile('ledger_app(\n  VARIANT_PARAM COIN\n  VARIANTS A B)')
+        app_repo = self._get_repo(is_rust=False)
+
+        self.assertIsNone(app_repo._set_variants())
+
+        self.assertEqual(app_repo._variant_param, "COIN")
+        self.assertListEqual(app_repo._variant_values, ["A", "B"])
+
+    def test__set_variants_cmake_variable(self):
+        self._set_makefile(self.CMAKE_LEDGER_APP % "${COINS}")
+        app_repo = self._get_repo(is_rust=False)
+
+        self.assertIsNone(app_repo._set_variants())
+
+        # `${COINS}` can not be interpreted from Ledgered, so the variants can not be parsed
+        self.assertIsNone(app_repo._variant_param)
+        self.assertListEqual(app_repo._variant_values, [])
+
+    def test__set_variants_cmake_unbalanced_quote(self):
+        self._set_makefile('ledger_app(NAME "Foo VARIANT_PARAM COIN VARIANTS A)')
+        app_repo = self._get_repo(is_rust=False)
+
+        self.assertIsNone(app_repo._set_variants())
+
         self.assertIsNone(app_repo._variant_param)
         self.assertListEqual(app_repo._variant_values, [])
 
@@ -194,8 +256,27 @@ class TestAppRepositoryContents(TestCase):
         manifest.return_value.app.build_directory = build_directory
         self.addCleanup(manifest_patch.stop)
 
+    def _mock_contents(self, files: dict[str, str]) -> None:
+        def get_contents(path, ref=None):
+            if path not in files:
+                raise UnknownObjectException(404, {}, {})
+            return make_content(files[path])
+
+        self.repo.get_contents.side_effect = get_contents
+
     def test_makefile_path_c(self):
         self._mock_manifest(is_rust=False, build_directory=Path("app"))
+        self._mock_contents({"app/Makefile": ""})
+        self.assertEqual(self.repo.makefile_path, Path("app/Makefile"))
+
+    def test_makefile_path_cmake(self):
+        self._mock_manifest(is_rust=False, build_directory=Path("app"))
+        self._mock_contents({"app/CMakeLists.txt": "ledger_app(\n)"})
+        self.assertEqual(self.repo.makefile_path, Path("app/CMakeLists.txt"))
+
+    def test_makefile_path_cmake_without_ledger_app(self):
+        self._mock_manifest(is_rust=False, build_directory=Path("app"))
+        self._mock_contents({"app/CMakeLists.txt": "project(foo)", "app/Makefile": ""})
         self.assertEqual(self.repo.makefile_path, Path("app/Makefile"))
 
     def test_makefile_path_rust(self):
@@ -204,11 +285,22 @@ class TestAppRepositoryContents(TestCase):
 
     def test_makefile(self):
         self._mock_manifest(is_rust=False, build_directory=Path("some/dir"))
-        self.repo.get_contents.return_value = make_content("some makefile")
+        self._mock_contents({"some/dir/Makefile": "some makefile"})
 
         self.assertEqual(self.repo.makefile, "some makefile")
         self.assertEqual(self.repo.makefile, "some makefile")
-        self.repo.get_contents.assert_called_once_with("some/dir/Makefile", ref=DEFAULT_BRANCH)
+        self.assertEqual(
+            self.repo.get_contents.call_args_list,
+            [call("some/dir/CMakeLists.txt", ref=DEFAULT_BRANCH), call("some/dir/Makefile", ref=DEFAULT_BRANCH)],
+        )
+
+    def test_makefile_cmake(self):
+        self._mock_manifest(is_rust=False, build_directory=Path("some/dir"))
+        self._mock_contents({"some/dir/CMakeLists.txt": "ledger_app(\n)"})
+
+        self.assertEqual(self.repo.makefile, "ledger_app(\n)")
+        self.assertEqual(self.repo.makefile, "ledger_app(\n)")
+        self.repo.get_contents.assert_called_once_with("some/dir/CMakeLists.txt", ref=DEFAULT_BRANCH)
 
     def test_makefile_windows_path(self):
         windows_path = MagicMock()

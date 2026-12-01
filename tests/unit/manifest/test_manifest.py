@@ -74,6 +74,22 @@ class TestManifest(TestCase):
     def test_check_ok(self):
         Manifest.from_path(TEST_MANIFEST_DIRECTORY).check(TEST_MANIFEST_DIRECTORY)
 
+    def _check_build_files(self, files: dict[str, str]) -> None:
+        with TemporaryDirectory() as directory:
+            for name, content in files.items():
+                (Path(directory) / name).write_text(content)
+            Manifest.from_path(TEST_MANIFEST_DIRECTORY).check(directory)
+
+    def test_check_cmake_ok(self):
+        self._check_build_files({"CMakeLists.txt": "ledger_app(\n)"})
+
+    def test_check_cmake_without_ledger_app_nok(self):
+        with self.assertRaises(AssertionError):
+            self._check_build_files({"CMakeLists.txt": "project(foo)"})
+
+    def test_check_cmake_without_ledger_app_falls_back_on_makefile(self):
+        self._check_build_files({"CMakeLists.txt": "project(foo)", "Makefile": ""})
+
     def test_check_nok(self):
         with self.assertRaises(AssertionError):
             Manifest.from_path(TEST_MANIFEST_DIRECTORY).check("wrong_directory")
