@@ -8,6 +8,7 @@ import tomli
 from ledgered.serializers import Jsonable
 
 from .app import AppConfig
+from .cmake import is_ledger_app
 from .constants import MANIFEST_FILE_NAME
 from .metadata import MetadataConfig
 from .tests import PyTestsConfig, TestsConfig, UnitTestsConfig
@@ -67,7 +68,13 @@ class Manifest(Jsonable):
     def check(self, base_directory: str | Path) -> None:
         base_directory = Path(base_directory)
         assert base_directory.is_dir(), f"Given '{base_directory}' must be a directory"
-        build_file = base_directory / self.app.build_directory / ("Cargo.toml" if self.app.is_rust else "Makefile")
+        build_directory = base_directory / self.app.build_directory
+        if self.app.is_rust:
+            build_file = build_directory / "Cargo.toml"
+        else:
+            build_file = build_directory / "CMakeLists.txt"
+            if not (build_file.is_file() and is_ledger_app(build_file.read_text())):
+                build_file = build_directory / "Makefile"
         logging.info("Checking existence of file %s", build_file)
         assert build_file.is_file(), (
             f"No file '{build_file}' (from the given base directory "

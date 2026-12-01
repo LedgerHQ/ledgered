@@ -65,7 +65,7 @@ testing_with_prod = [
 
 | Section                    | Required | Fields                                                                                                                        |
 |----------------------------|----------|-------------------------------------------------------------------------------------------------------------------------------|
-| `[app]`                    | yes      | `sdk` (`C` or `Rust`), `build_directory` (where the `Makefile` / `Cargo.toml` is), `devices`                                  |
+| `[app]`                    | yes      | `sdk` (`C` or `Rust`), `build_directory` (where the `Makefile` / `CMakeLists.txt` / `Cargo.toml` is), `devices`                                  |
 | `[use_cases]`              | no       | `<use_case> = "<options>"`: make variables for C apps (`DEBUG=1`), Cargo options for Rust apps. `default` is implicit (no option) |
 | `[unit_tests]`             | no       | `directory`                                                                                                                   |
 | `[metadata]`               | no       | `author`, `contact` (email address), required; `publisher`, `support_url`, `compatible_wallets` (list), optional. Unknown fields are rejected |

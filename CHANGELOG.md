@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.0]
+
+### Added
+
+- `AppRepository`: C apps built with a `CMakeLists.txt` calling `ledger_app()` are supported (looked up before the `Makefile`); variants are read from its `VARIANT_PARAM` / `VARIANTS` arguments
+- `AppRepository.build_file` and `AppRepository.build_file_path`
+
+### Changed
+
+- Manifest `check` and CLI accept a `CMakeLists.txt` calling `ledger_app()` as the build file of a C app
+
+### Deprecated
+
+- `AppRepository.makefile` and `AppRepository.makefile_path`, use `build_file` and `build_file_path`
+
 ## [0.17.0]
 
 ### Added
@@ -43,7 +58,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Add `ledger.app_flags` section extraction from app.elf
-
 
 ## [0.13.0] - 2025-11-24
 
@@ -136,7 +150,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Package tested & published on Python3.12 and 3.13. Python 3.8 support is dropped.
 
-
 ## [0.7.1] - 2024-04-30
 
 ### Fixed
@@ -144,13 +157,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Clean error management when there is not `ledger_app.toml` manifest to access to on a given
   repository/branch.
 
-
 ## [0.7.0] - 2024-04-12
 
 ### Added
 
 - Added wrapper around GitHub API to ease manipulating Ledger application repositories.
-
 
 ## [0.6.3] - 2024-03-26
 
@@ -158,20 +169,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `ledger-binary`: NanoS SDK has a unique `target_version` section.
 
-
 ## [0.6.2] - 2024-03-26
 
 ### Fixed
 
 - `ledger-binary`: Striping occasional trailing newlines in metadata content.
 
-
 ## [0.6.1] - 2024-03-26
 
 ### Fixed
 
 - `ledger-binary`: Adding Rust application specific metadata sections.
-
 
 ## [0.6.0] - 2024-03-26
 
@@ -182,7 +190,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Renamed 'Europa' with official product name 'Flex'
-
 
 ## [0.5.0] - 2024-03-11
 
@@ -195,13 +202,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - BREAKING: removing references to `LegacyManifest` and `RepoManifest`. Only `Manifest` is to be
   used from now on.
 
-
 ## [0.4.1] - 2024-02-22
 
 ### Fixed
 
 - Fix handling of None value of tests.pytest_directory and tests.unit_directory
-
 
 ## [0.4.0] - 2024-02-22
 
@@ -215,7 +220,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - BREAKING: moving the `utils/manifest.py` module into its own `manifest/` subpackage.
 
-
 ## [0.3.0] - 2023-10-30
 
 ### Added
@@ -228,13 +232,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `utils/manifest.py`: LegacyManifest now has a `.from_path` method which mimics its initializer
   previous behavior. The initializer signature has changed.
 
-
 ## [0.2.1] - 2023-10-20
 
 ### Fixed
 
 - `ledger-manifest`: typo `test` instead of `tests` was leading to runtime AttributeError.
-
 
 ## [0.2.0] - 2023-10-19
 
@@ -242,7 +244,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `ledger-manifest`: devices are output as a list "[...]" rather than a set "{...}" for easier
   reusability.
-
 
 ## [0.1.0] - 2023-10-17
 

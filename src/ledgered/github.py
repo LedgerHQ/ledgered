@@ -1,3 +1,4 @@
+import warnings
 from enum import IntEnum, StrEnum, auto
 from pathlib import Path
 from typing import cast
@@ -10,6 +11,7 @@ from github import Repository as PyRepository
 from github.GithubException import GithubException
 
 from ledgered.manifest import MANIFEST_FILE_NAME, Manifest
+from ledgered.manifest.cmake import cmake_tokens, is_ledger_app, ledger_app_start
 
 LEDGER_ORG_NAME = "ledgerhq"
 APP_PLUGIN_PREFIX = "app-plugin-"
@@ -24,6 +26,10 @@ APP_PLUGIN_PREFIX = "app-plugin-"
 RUST_VARIANT_PARAM = "--features"
 RUST_VARIANT_DEFAULT = "default"
 RUST_VARIANT_PREFIX = "variant_"
+
+# C apps: `CMakeLists.txt` if it calls `ledger_app()`, else `Makefile`
+C_BUILD_FILES = ("CMakeLists.txt", "Makefile")
+CMAKE_BUILD_FILE = "CMakeLists.txt"
 
 
 class Condition(IntEnum):
@@ -51,7 +57,8 @@ class AppRepository(PyRepository.Repository):
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self._manifest: Manifest | None = None
-        self._makefile: str | None = None
+        self._build_file: str | None = None
+        self._build_file_path: Path | None = None
         self._branch: str = self.default_branch
         self._variant_param: str | None = None
         self._variant_values: list[str] = []
@@ -73,23 +80,52 @@ class AppRepository(PyRepository.Repository):
         return self._manifest
 
     @property
-    def makefile_path(self) -> Path:
-        location = self.manifest.app.build_directory
+    def build_file_path(self) -> Path:
+        """Path of the app build file: `Cargo.toml` (Rust), `Makefile` or `CMakeLists.txt` (C)."""
         if self.manifest.app.is_rust:
-            location /= "Cargo.toml"
-        else:
-            location /= "Makefile"
-        return location
+            return self.manifest.app.build_directory / "Cargo.toml"
+        # For C apps, which of the candidates exists is known once fetched
+        _ = self.build_file
+        assert self._build_file_path is not None
+        return self._build_file_path
+
+    @property
+    def build_file(self) -> str:
+        """Content of the app build file (see `build_file_path`)."""
+        if self._build_file is None:
+            if self.manifest.app.is_rust:
+                candidates = ["Cargo.toml"]
+            else:
+                candidates = list(C_BUILD_FILES)
+            for index, name in enumerate(candidates):
+                path = self.manifest.app.build_directory / name
+                try:
+                    # paths on Windows contain "\" which are not compatible with GitHub remote paths
+                    content = self.get_contents(str(path).replace("\\", "/"), ref=self.current_branch)
+                except GithubException as e:
+                    if e.status == 404 and index < len(candidates) - 1:
+                        continue
+                    raise
+                # `get_contents` can return a list, but here there can only be one build file
+                assert isinstance(content, PyContentFile.ContentFile)
+                text = content.decoded_content.decode()
+                if name == CMAKE_BUILD_FILE and not is_ledger_app(text) and index < len(candidates) - 1:
+                    continue
+                self._build_file = text
+                self._build_file_path = path
+                break
+        assert self._build_file is not None
+        return self._build_file
+
+    @property
+    def makefile_path(self) -> Path:
+        warnings.warn("`makefile_path` is deprecated, use `build_file_path` instead", DeprecationWarning, stacklevel=2)
+        return self.build_file_path
 
     @property
     def makefile(self) -> str:
-        if self._makefile is None:
-            # paths on Windows contain "\" which are not compatible with GitHub remote paths
-            makefile = self.get_contents(str(self.makefile_path).replace("\\", "/"), ref=self.current_branch)
-            # `get_contents` can return a list, but here there can only be one Makefile / Cargo.toml
-            assert isinstance(makefile, PyContentFile.ContentFile)
-            self._makefile = makefile.decoded_content.decode()
-        return self._makefile
+        warnings.warn("`makefile` is deprecated, use `build_file` instead", DeprecationWarning, stacklevel=2)
+        return self.build_file
 
     @property
     def variants(self) -> list[str]:
@@ -112,20 +148,25 @@ class AppRepository(PyRepository.Repository):
         self._branch = self.get_branch(new_branch).name
         # invalidating previously fetched info, as they may differ on another branch
         self._manifest = None
-        self._makefile = None
+        self._build_file = None
+        self._build_file_path = None
         self._variant_param = None
         self._variant_values.clear()
 
     def _set_variants(self) -> None:
         """Extracts the variants from the app build file.
 
-        C apps declare them in their Makefile, Rust apps in their Cargo.toml
-        (`self.makefile` returns the relevant file content for each).
+        C apps declare them in their Makefile or CMakeLists.txt, Rust apps in their
+        Cargo.toml (`self.build_file` returns the relevant file content for each).
         """
         if self.manifest.app.is_rust:
             self._set_rust_variants()
         else:
-            self._set_makefile_variants()
+            _ = self.build_file
+            if self._build_file_path is not None and self._build_file_path.name == CMAKE_BUILD_FILE:
+                self._set_cmake_variants()
+            else:
+                self._set_makefile_variants()
 
         if not self._variant_values:
             # Invalid configuration, reset the name
@@ -146,7 +187,7 @@ class AppRepository(PyRepository.Repository):
         ```
         """
         try:
-            cargo = tomli.loads(self.makefile)
+            cargo = tomli.loads(self.build_file)
         except tomli.TOMLDecodeError:
             return
         variants = [
@@ -158,10 +199,66 @@ class AppRepository(PyRepository.Repository):
             self._variant_param = RUST_VARIANT_PARAM
             self._variant_values = variants
 
+    def _set_cmake_variants(self) -> None:
+        """Extracts the variants from the app CMakeLists.txt, ex:
+        ```
+        ledger_app(
+            VARIANT_PARAM COIN
+            VARIANTS      BOL BOL_XL  # comment
+        )
+        ```
+        The `VARIANTS` values end at the end of the line, at `VARIANT_PARAM` or at the closing parenthesis.
+        Computed values (`${...}`) can not be interpreted and are ignored.
+        """
+        tokens = cmake_tokens(self.build_file)
+        start = ledger_app_start(tokens)
+        if start is None:
+            return
+
+        # Collects the arguments of the call, up to its closing parenthesis
+        arguments: list[str | None] = []  # `None` is a line break
+        depth = 1
+        for kind, token in tokens[start:]:
+            if kind == "string":
+                arguments.append(token[1:-1])
+            elif token == "(":
+                depth += 1
+            elif token == ")":
+                depth -= 1
+                if depth == 0:
+                    break
+            elif token == "\n":
+                arguments.append(None)
+            else:
+                # An unquoted `;` separates the elements of a list
+                arguments.extend(item for item in token.split(";") if item)
+
+        param: str | None = None
+        values: list[str] = []
+        index = 0
+        while index < len(arguments):
+            keyword = arguments[index]
+            index += 1
+            if keyword == "VARIANT_PARAM":
+                while index < len(arguments) and param is None:
+                    param = arguments[index]
+                    index += 1
+            elif keyword == "VARIANTS":
+                while index < len(arguments) and (value := arguments[index]) != "VARIANT_PARAM":
+                    if value is None:
+                        break
+                    values.append(value)
+                    index += 1
+
+        values = [val for val in values if "${" not in val]
+        if param is not None and "${" not in param and values:
+            self._variant_param = param
+            self._variant_values = values
+
     def _set_makefile_variants(self) -> None:
         """Extracts the variants from the app Makefile"""
 
-        for line in self.makefile.splitlines():
+        for line in self.build_file.splitlines():
             if "VARIANTS" in line:
                 # Ex: `@echo VARIANTS COIN ACA ACA_XL`
                 # Sometimes, it can be a computed value in the Makefile, ex: `@echo VARIANTS CHAIN $(SUPPORTED_CHAINS)`
