@@ -276,6 +276,49 @@ class TestAppRepositoryContents(TestCase):
         self.assertListEqual(self.repo.variants, [])
         self.assertIsNone(self.repo.variant_param)
 
+    def test_cmake_variants_single_line(self):
+        self._set_cmake_repo("ledger_app(CURVES secp256k1 NAME MyApp VARIANT_PARAM COIN VARIANTS A B)")
+        self.assertEqual(self.repo.variant_param, "COIN")
+        self.assertListEqual(self.repo.variants, ["A", "B"])
+
+    def test_cmake_variants_end_of_line(self):
+        self._set_cmake_repo("ledger_app(\n  VARIANTS A B\n  C\n  NAME Demo\n  VARIANT_PARAM\n  COIN\n)\n")
+        self.assertEqual(self.repo.variant_param, "COIN")
+        self.assertListEqual(self.repo.variants, ["A", "B"])
+
+    def test_cmake_variants_bracket_comment(self):
+        self._set_cmake_repo(
+            "#[[ ledger_app(\n  VARIANT_PARAM OLD\n  VARIANTS X\n) ]]\n"
+            "#[==[ VARIANTS Y ]==]\n"
+            "ledger_app(\n  VARIANT_PARAM COIN\n  VARIANTS A\n)\n"
+        )
+        self.assertEqual(self.repo.variant_param, "COIN")
+        self.assertListEqual(self.repo.variants, ["A"])
+
+    def test_cmake_variants_empty(self):
+        self._set_cmake_repo("ledger_app(\n  VARIANT_PARAM COIN\n  VARIANTS # none\n  NAME Demo\n)\n")
+        self.assertIsNone(self.repo.variant_param)
+        self.assertListEqual(self.repo.variants, [])
+
+    def test_cmake_variants_quoted(self):
+        self._set_cmake_repo('ledger_app(VARIANT_PARAM "COIN" VARIANTS "A" B)')
+        self.assertEqual(self.repo.variant_param, "COIN")
+        self.assertListEqual(self.repo.variants, ["A", "B"])
+
+    def test_cmake_variants_list(self):
+        self._set_cmake_repo("ledger_app(VARIANT_PARAM COIN VARIANTS A;B C)")
+        self.assertListEqual(self.repo.variants, ["A", "B", "C"])
+
+    def test_cmake_variants_no_call(self):
+        self._set_cmake_repo("project(foo)\nset(VARIANTS A)\n")
+        self.assertIsNone(self.repo.variant_param)
+        self.assertListEqual(self.repo.variants, [])
+
+    def test_cmake_variants_nested_parenthesis(self):
+        self._set_cmake_repo("ledger_app(VARIANT_PARAM COIN VARIANTS A\n PERMISSIONS (X) NAME Demo)")
+        self.assertEqual(self.repo.variant_param, "COIN")
+        self.assertListEqual(self.repo.variants, ["A"])
+
     def test_cmake_variants_boilerplate(self):
         self._set_cmake_repo((TEST_MANIFEST_DIRECTORY / "CMakeLists.txt").read_text())
         self.assertEqual(self.repo.variant_param, "COIN")

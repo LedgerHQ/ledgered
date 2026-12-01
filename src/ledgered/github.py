@@ -31,6 +31,10 @@ RUST_VARIANT_PREFIX = "variant_"
 # (checked in that order).
 C_BUILD_FILES = ("Makefile", "CMakeLists.txt")
 CMAKE_BUILD_FILE = "CMakeLists.txt"
+# `#[[ ... ]]` and `#[=[ ... ]=]` comments
+CMAKE_BRACKET_COMMENT = r"#\[(=*)\[.*?\]\1\]"
+# A CMake argument: quoted string, parenthesis, newline or unquoted word
+CMAKE_TOKEN = r'"(?:[^"\\]|\\.)*"|[()]|\n|[^\s()"]+'
 
 
 class Condition(IntEnum):
@@ -205,15 +209,52 @@ class AppRepository(PyRepository.Repository):
             VARIANTS      BOL BOL_XL  # comment
         )
         ```
-        The values must be on the `VARIANTS` line. Computed values (`${...}`) can not be interpreted.
+        The `VARIANTS` values end at the end of the line or at the closing parenthesis.
+        Computed values (`${...}`) can not be interpreted and are ignored.
         """
-        content = re.sub(r"#.*", "", self.build_file)
-        param = re.search(r"^\s*VARIANT_PARAM\s+(\S+)", content, re.MULTILINE)
-        values = re.search(r"^\s*VARIANTS\s+(.+)$", content, re.MULTILINE)
-        if param is None or values is None:
+        content = re.sub(CMAKE_BRACKET_COMMENT, "", self.build_file, flags=re.DOTALL)
+        content = re.sub(r"#.*", "", content)
+        call = re.search(r"\bledger_app\s*\(", content, re.IGNORECASE)
+        if call is None:
             return
-        self._variant_param = param.group(1).rstrip(")")
-        self._variant_values = [val.strip("\"'") for val in values.group(1).replace(")", " ").split() if "${" not in val]
+
+        # Collects the arguments of the call, up to its closing parenthesis
+        arguments: list[str | None] = []  # `None` is a line break
+        depth = 1
+        for token in re.findall(CMAKE_TOKEN, content[call.end() :]):
+            if token == "(":
+                depth += 1
+            elif token == ")":
+                depth -= 1
+                if depth == 0:
+                    break
+            elif token == "\n":
+                arguments.append(None)
+            elif token.startswith('"'):
+                arguments.append(token[1:-1])
+            else:
+                # An unquoted `;` separates the elements of a list
+                arguments.extend(item for item in token.split(";") if item)
+
+        param: str | None = None
+        values: list[str] = []
+        index = 0
+        while index < len(arguments):
+            keyword = arguments[index]
+            index += 1
+            if keyword == "VARIANT_PARAM":
+                while index < len(arguments) and param is None:
+                    param = arguments[index]
+                    index += 1
+            elif keyword == "VARIANTS":
+                while index < len(arguments) and (value := arguments[index]) is not None:
+                    values.append(value)
+                    index += 1
+
+        values = [val for val in values if "${" not in val]
+        if param is not None and "${" not in param and values:
+            self._variant_param = param
+            self._variant_values = values
 
     def _set_makefile_variants(self) -> None:
         """Extracts the variants from the app Makefile"""
