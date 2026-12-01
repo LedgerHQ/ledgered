@@ -1,3 +1,4 @@
+import tempfile
 from pathlib import Path
 from unittest import TestCase
 
@@ -73,6 +74,13 @@ class TestManifest(TestCase):
 
     def test_check_ok(self):
         Manifest.from_path(TEST_MANIFEST_DIRECTORY).check(TEST_MANIFEST_DIRECTORY)
+
+    def test_check_c_cmake(self):
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory) / "CMakeLists.txt").touch()
+            manifest = Manifest.from_path(TEST_MANIFEST_DIRECTORY)
+            manifest.app.sdk = "c"
+            manifest.check(directory)
 
     def test_check_nok(self):
         with self.assertRaises(AssertionError):

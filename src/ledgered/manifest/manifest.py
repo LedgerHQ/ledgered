@@ -67,9 +67,11 @@ class Manifest(Jsonable):
     def check(self, base_directory: str | Path) -> None:
         base_directory = Path(base_directory)
         assert base_directory.is_dir(), f"Given '{base_directory}' must be a directory"
-        build_file = base_directory / self.app.build_directory / ("Cargo.toml" if self.app.is_rust else "Makefile")
-        logging.info("Checking existence of file %s", build_file)
-        assert build_file.is_file(), (
-            f"No file '{build_file}' (from the given base directory "
+        build_directory = base_directory / self.app.build_directory
+        names = ("Cargo.toml",) if self.app.is_rust else ("Makefile", "CMakeLists.txt")
+        for name in names:
+            logging.info("Checking existence of file %s", build_directory / name)
+        assert any((build_directory / name).is_file() for name in names), (
+            f"No file {' or '.join(repr(n) for n in names)} in '{build_directory}' (from the given base directory "
             f"'{base_directory}' + the manifest path '{self.app.build_directory}') was found"
         )

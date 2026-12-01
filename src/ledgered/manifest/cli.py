@@ -89,7 +89,10 @@ def set_parser() -> ArgumentParser:
         required=False,
         action="store_true",
         default=False,
-        help="outputs the build directory (where the Makefile in C app, or the Cargo.toml in Rust app is expected to be)",
+        help=(
+            "outputs the build directory (where the Makefile or CMakeLists.txt in C app, "
+            "or the Cargo.toml in Rust app is expected to be)"
+        ),
     )
     parser.add_argument(
         "-od",

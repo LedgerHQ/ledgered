@@ -24,14 +24,14 @@ def test_exchange_manifest(exchange):
     assert len(exchange.manifest.app.devices) == 5
 
 
-def test_exchange_makefile_path(exchange):
-    assert exchange.makefile_path == Path("./Makefile")
+def test_exchange_build_file_path(exchange):
+    assert exchange.build_file_path == Path("./Makefile")
 
 
-def test_exchange_makefile(exchange):
+def test_exchange_build_file(exchange):
     url = f"https://raw.githubusercontent.com/LedgerHQ/app-exchange/{exchange.default_branch}/Makefile"
     makefile = requests.get(url).content.decode()
-    assert exchange.makefile == makefile
+    assert exchange.build_file == makefile
 
 
 def test_exchange_branches(exchange):
@@ -52,6 +52,6 @@ def test_exchange_variant_param(exchange):
     assert exchange.variant_param == "COIN"
 
 
-def test_starknet_makefile_path(gh):
+def test_starknet_build_file_path(gh):
     app = gh.get_app("app-starknet")
-    assert app.makefile_path == Path("./starknet/Cargo.toml")
+    assert app.build_file_path == Path("./starknet/Cargo.toml")
