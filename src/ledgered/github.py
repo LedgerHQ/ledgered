@@ -1,4 +1,3 @@
-import re
 import warnings
 from enum import IntEnum, StrEnum, auto
 from pathlib import Path
@@ -12,6 +11,7 @@ from github import Repository as PyRepository
 from github.GithubException import GithubException
 
 from ledgered.manifest import MANIFEST_FILE_NAME, Manifest
+from ledgered.manifest.cmake import cmake_tokens, is_ledger_app, ledger_app_start
 
 LEDGER_ORG_NAME = "ledgerhq"
 APP_PLUGIN_PREFIX = "app-plugin-"
@@ -27,18 +27,9 @@ RUST_VARIANT_PARAM = "--features"
 RUST_VARIANT_DEFAULT = "default"
 RUST_VARIANT_PREFIX = "variant_"
 
-# C applications are built either with a `Makefile` or with a `CMakeLists.txt`
-# (checked in that order).
-C_BUILD_FILES = ("Makefile", "CMakeLists.txt")
+# C apps: `CMakeLists.txt` if it calls `ledger_app()`, else `Makefile`
+C_BUILD_FILES = ("CMakeLists.txt", "Makefile")
 CMAKE_BUILD_FILE = "CMakeLists.txt"
-# CMake tokens: comments (`#...`, `#[[ ... ]]`, `#[=[ ... ]=]`), quoted strings, and
-# parentheses, line breaks and unquoted words
-CMAKE_TOKEN = re.compile(
-    r"(?P<comment>#\[(?P<eq>=*)\[.*?\](?P=eq)\]|#[^\n]*)"
-    r'|(?P<string>"(?:[^"\\]|\\.)*")'
-    r'|(?P<other>[()]|\n|[^\s()"#]+)',
-    re.DOTALL,
-)
 
 
 class Condition(IntEnum):
@@ -117,7 +108,10 @@ class AppRepository(PyRepository.Repository):
                     raise
                 # `get_contents` can return a list, but here there can only be one build file
                 assert isinstance(content, PyContentFile.ContentFile)
-                self._build_file = content.decoded_content.decode()
+                text = content.decoded_content.decode()
+                if name == CMAKE_BUILD_FILE and not is_ledger_app(text) and index < len(candidates) - 1:
+                    continue
+                self._build_file = text
                 self._build_file_path = path
                 break
         assert self._build_file is not None
@@ -216,15 +210,8 @@ class AppRepository(PyRepository.Repository):
         The `VARIANTS` values end at the end of the line, at `VARIANT_PARAM` or at the closing parenthesis.
         Computed values (`${...}`) can not be interpreted and are ignored.
         """
-        tokens = [(m.lastgroup, m.group()) for m in CMAKE_TOKEN.finditer(self.build_file) if m.lastgroup != "comment"]
-        start = next(
-            (
-                i + 2
-                for i, (kind, text) in enumerate(tokens[:-1])
-                if kind == "other" and text.lower() == "ledger_app" and tokens[i + 1] == ("other", "(")
-            ),
-            None,
-        )
+        tokens = cmake_tokens(self.build_file)
+        start = ledger_app_start(tokens)
         if start is None:
             return
 

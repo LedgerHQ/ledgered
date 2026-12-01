@@ -9,12 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `AppRepository`: C apps built with a `CMakeLists.txt` are supported (`Makefile` is looked up first); variants are read from its `VARIANT_PARAM` / `VARIANTS` arguments
+- `AppRepository`: C apps built with a `CMakeLists.txt` calling `ledger_app()` are supported (looked up before the `Makefile`); variants are read from its `VARIANT_PARAM` / `VARIANTS` arguments
 - `AppRepository.build_file` and `AppRepository.build_file_path`
 
 ### Changed
 
-- Manifest `check` and CLI accept a `CMakeLists.txt` as the build file of a C app
+- Manifest `check` and CLI accept a `CMakeLists.txt` calling `ledger_app()` as the build file of a C app
 
 ### Deprecated
 

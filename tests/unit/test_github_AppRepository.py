@@ -201,7 +201,7 @@ class TestAppRepositoryContents(TestCase):
 
     def test_build_file_path_cmake(self):
         self._mock_manifest(is_rust=False, build_directory=Path("app"))
-        self.repo.get_contents.side_effect = [GithubException(404), make_content("")]
+        self.repo.get_contents.side_effect = [make_content("ledger_app()")]
         self.assertEqual(self.repo.build_file_path, Path("app/CMakeLists.txt"))
 
     def test_build_file_path_rust(self):
@@ -210,21 +210,42 @@ class TestAppRepositoryContents(TestCase):
 
     def test_build_file(self):
         self._mock_manifest(is_rust=False, build_directory=Path("some/dir"))
-        self.repo.get_contents.return_value = make_content("some makefile")
+        self.repo.get_contents.side_effect = [UnknownObjectException(404), make_content("some makefile")]
 
         self.assertEqual(self.repo.build_file, "some makefile")
         self.assertEqual(self.repo.build_file, "some makefile")
-        self.repo.get_contents.assert_called_once_with("some/dir/Makefile", ref=DEFAULT_BRANCH)
-
-    def test_build_file_cmake_fallback(self):
-        self._mock_manifest(is_rust=False, build_directory=Path("some/dir"))
-        self.repo.get_contents.side_effect = [UnknownObjectException(404), make_content("cmake")]
-
-        self.assertEqual(self.repo.build_file, "cmake")
         self.assertListEqual(
             [c.args[0] for c in self.repo.get_contents.call_args_list],
-            ["some/dir/Makefile", "some/dir/CMakeLists.txt"],
+            ["some/dir/CMakeLists.txt", "some/dir/Makefile"],
         )
+
+    def test_build_file_cmake(self):
+        self._mock_manifest(is_rust=False, build_directory=Path("some/dir"))
+        self.repo.get_contents.side_effect = [make_content("ledger_app(NAME Demo)")]
+
+        self.assertEqual(self.repo.build_file, "ledger_app(NAME Demo)")
+        self.repo.get_contents.assert_called_once_with("some/dir/CMakeLists.txt", ref=DEFAULT_BRANCH)
+
+    def test_build_file_cmake_without_ledger_app(self):
+        self._mock_manifest(is_rust=False, build_directory=Path("app"))
+        self.repo.get_contents.side_effect = [make_content("project(foo)"), make_content("makefile")]
+
+        self.assertEqual(self.repo.build_file, "makefile")
+        self.assertEqual(self.repo.build_file_path, Path("app/Makefile"))
+
+    def test_build_file_cmake_without_ledger_app_nor_makefile(self):
+        self._mock_manifest(is_rust=False, build_directory=Path("app"))
+        self.repo.get_contents.side_effect = [make_content("project(foo)"), GithubException(404)]
+
+        with self.assertRaises(GithubException):
+            _ = self.repo.build_file
+
+    def test_build_file_cmake_and_makefile(self):
+        self._mock_manifest(is_rust=False, build_directory=Path("app"))
+        self.repo.get_contents.side_effect = [make_content("ledger_app()"), make_content("makefile")]
+
+        self.assertEqual(self.repo.build_file_path, Path("app/CMakeLists.txt"))
+        self.repo.get_contents.assert_called_once()
 
     def test_build_file_not_found(self):
         self._mock_manifest(is_rust=False, build_directory=Path(""))
@@ -245,7 +266,7 @@ class TestAppRepositoryContents(TestCase):
         path = MagicMock()
         path.__str__.return_value = "some\\dir\\Makefile"
         self.repo.manifest.app.build_directory.__truediv__.return_value = path
-        self.repo.get_contents.return_value = make_content("")
+        self.repo.get_contents.return_value = make_content("ledger_app()")
         _ = self.repo.build_file
         self.repo.get_contents.assert_called_once_with("some/dir/Makefile", ref=DEFAULT_BRANCH)
 
@@ -259,7 +280,7 @@ class TestAppRepositoryContents(TestCase):
 
     def _set_cmake_repo(self, content: str) -> None:
         self._mock_manifest(is_rust=False, build_directory=Path(""))
-        self.repo.get_contents.side_effect = [GithubException(404), make_content(content)]
+        self.repo.get_contents.side_effect = [make_content(content)]
 
     def test_cmake_variants(self):
         self._set_cmake_repo("ledger_app(\n  VARIANT_PARAM COIN  # the param\n  VARIANTS A B_XL\n)\n")
@@ -323,10 +344,14 @@ class TestAppRepositoryContents(TestCase):
         self._set_cmake_repo('message("ledger_app(")\nLedger_App(VARIANT_PARAM COIN VARIANTS A)')
         self.assertListEqual(self.repo.variants, ["A"])
 
-    def test_cmake_variants_no_call(self):
-        self._set_cmake_repo("project(foo)\nset(VARIANTS A)\n")
-        self.assertIsNone(self.repo.variant_param)
-        self.assertListEqual(self.repo.variants, [])
+    def test_cmake_variants_no_call_uses_makefile(self):
+        self._mock_manifest(is_rust=False, build_directory=Path(""))
+        self.repo.get_contents.side_effect = [
+            make_content("project(foo)\nset(VARIANTS A)\n"),
+            make_content("VARIANT_PARAM=COIN\nVARIANT_VALUES = A B"),
+        ]
+        self.assertEqual(self.repo.variant_param, "COIN")
+        self.assertListEqual(self.repo.variants, ["A", "B"])
 
     def test_cmake_variants_nested_parenthesis(self):
         self._set_cmake_repo("ledger_app(VARIANT_PARAM COIN VARIANTS A\n PERMISSIONS (X) NAME Demo)")

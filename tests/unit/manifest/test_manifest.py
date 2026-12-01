@@ -75,12 +75,29 @@ class TestManifest(TestCase):
     def test_check_ok(self):
         Manifest.from_path(TEST_MANIFEST_DIRECTORY).check(TEST_MANIFEST_DIRECTORY)
 
-    def test_check_c_cmake(self):
+    def _check_c(self, files: dict[str, str]) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            (Path(directory) / "CMakeLists.txt").touch()
+            for name, content in files.items():
+                (Path(directory) / name).write_text(content)
             manifest = Manifest.from_path(TEST_MANIFEST_DIRECTORY)
             manifest.app.sdk = "c"
             manifest.check(directory)
+
+    def test_check_c_cmake(self):
+        self._check_c({"CMakeLists.txt": "ledger_app()"})
+
+    def test_check_c_cmake_and_makefile(self):
+        self._check_c({"CMakeLists.txt": "ledger_app()", "Makefile": ""})
+
+    def test_check_c_makefile(self):
+        self._check_c({"Makefile": ""})
+
+    def test_check_c_cmake_without_ledger_app_and_makefile(self):
+        self._check_c({"CMakeLists.txt": "project(foo)", "Makefile": ""})
+
+    def test_check_c_cmake_without_ledger_app_nok(self):
+        with self.assertRaises(AssertionError):
+            self._check_c({"CMakeLists.txt": "project(foo)"})
 
     def test_check_nok(self):
         with self.assertRaises(AssertionError):
