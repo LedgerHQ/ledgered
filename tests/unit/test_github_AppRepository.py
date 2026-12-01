@@ -309,6 +309,20 @@ class TestAppRepositoryContents(TestCase):
         self._set_cmake_repo("ledger_app(VARIANT_PARAM COIN VARIANTS A;B C)")
         self.assertListEqual(self.repo.variants, ["A", "B", "C"])
 
+    def test_cmake_variants_hash_in_string(self):
+        self._set_cmake_repo('ledger_app(\n  NAME "App #1"\n  VARIANT_PARAM "COIN"\n  VARIANTS A B\n)\n')
+        self.assertEqual(self.repo.variant_param, "COIN")
+        self.assertListEqual(self.repo.variants, ["A", "B"])
+
+    def test_cmake_variants_reversed_order(self):
+        self._set_cmake_repo("ledger_app(NAME Demo VARIANTS A B VARIANT_PARAM COIN)")
+        self.assertEqual(self.repo.variant_param, "COIN")
+        self.assertListEqual(self.repo.variants, ["A", "B"])
+
+    def test_cmake_variants_call_in_string(self):
+        self._set_cmake_repo('message("ledger_app(")\nLedger_App(VARIANT_PARAM COIN VARIANTS A)')
+        self.assertListEqual(self.repo.variants, ["A"])
+
     def test_cmake_variants_no_call(self):
         self._set_cmake_repo("project(foo)\nset(VARIANTS A)\n")
         self.assertIsNone(self.repo.variant_param)

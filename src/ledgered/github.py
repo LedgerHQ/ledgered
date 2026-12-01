@@ -31,10 +31,14 @@ RUST_VARIANT_PREFIX = "variant_"
 # (checked in that order).
 C_BUILD_FILES = ("Makefile", "CMakeLists.txt")
 CMAKE_BUILD_FILE = "CMakeLists.txt"
-# `#[[ ... ]]` and `#[=[ ... ]=]` comments
-CMAKE_BRACKET_COMMENT = r"#\[(=*)\[.*?\]\1\]"
-# A CMake argument: quoted string, parenthesis, newline or unquoted word
-CMAKE_TOKEN = r'"(?:[^"\\]|\\.)*"|[()]|\n|[^\s()"]+'
+# CMake tokens: comments (`#...`, `#[[ ... ]]`, `#[=[ ... ]=]`), quoted strings, and
+# parentheses, line breaks and unquoted words
+CMAKE_TOKEN = re.compile(
+    r"(?P<comment>#\[(?P<eq>=*)\[.*?\](?P=eq)\]|#[^\n]*)"
+    r'|(?P<string>"(?:[^"\\]|\\.)*")'
+    r'|(?P<other>[()]|\n|[^\s()"#]+)',
+    re.DOTALL,
+)
 
 
 class Condition(IntEnum):
@@ -209,20 +213,28 @@ class AppRepository(PyRepository.Repository):
             VARIANTS      BOL BOL_XL  # comment
         )
         ```
-        The `VARIANTS` values end at the end of the line or at the closing parenthesis.
+        The `VARIANTS` values end at the end of the line, at `VARIANT_PARAM` or at the closing parenthesis.
         Computed values (`${...}`) can not be interpreted and are ignored.
         """
-        content = re.sub(CMAKE_BRACKET_COMMENT, "", self.build_file, flags=re.DOTALL)
-        content = re.sub(r"#.*", "", content)
-        call = re.search(r"\bledger_app\s*\(", content, re.IGNORECASE)
-        if call is None:
+        tokens = [(m.lastgroup, m.group()) for m in CMAKE_TOKEN.finditer(self.build_file) if m.lastgroup != "comment"]
+        start = next(
+            (
+                i + 2
+                for i, (kind, text) in enumerate(tokens[:-1])
+                if kind == "other" and text.lower() == "ledger_app" and tokens[i + 1] == ("other", "(")
+            ),
+            None,
+        )
+        if start is None:
             return
 
         # Collects the arguments of the call, up to its closing parenthesis
         arguments: list[str | None] = []  # `None` is a line break
         depth = 1
-        for token in re.findall(CMAKE_TOKEN, content[call.end() :]):
-            if token == "(":
+        for kind, token in tokens[start:]:
+            if kind == "string":
+                arguments.append(token[1:-1])
+            elif token == "(":
                 depth += 1
             elif token == ")":
                 depth -= 1
@@ -230,8 +242,6 @@ class AppRepository(PyRepository.Repository):
                     break
             elif token == "\n":
                 arguments.append(None)
-            elif token.startswith('"'):
-                arguments.append(token[1:-1])
             else:
                 # An unquoted `;` separates the elements of a list
                 arguments.extend(item for item in token.split(";") if item)
@@ -247,7 +257,9 @@ class AppRepository(PyRepository.Repository):
                     param = arguments[index]
                     index += 1
             elif keyword == "VARIANTS":
-                while index < len(arguments) and (value := arguments[index]) is not None:
+                while index < len(arguments) and (value := arguments[index]) != "VARIANT_PARAM":
+                    if value is None:
+                        break
                     values.append(value)
                     index += 1
 
