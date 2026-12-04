@@ -20,6 +20,7 @@ class MetadataConfig(Jsonable):
     author: str
     contact: str
     publisher: str | None
+    copyright: str | None
     support_url: str | None
     compatible_wallets: JsonList | None
 
@@ -28,6 +29,7 @@ class MetadataConfig(Jsonable):
         author: str,
         contact: str,
         publisher: str | None = None,
+        copyright: str | None = None,
         support_url: str | None = None,
         compatible_wallets: list[str] | None = None,
     ) -> None:
@@ -36,10 +38,12 @@ class MetadataConfig(Jsonable):
         if not EMAIL_PATTERN.match(contact):
             raise ValueError(f"Metadata 'contact = {contact}' should be an email address")
         _check_string("publisher", publisher, required=False)
+        _check_string("copyright", copyright, required=False)
         _check_string("support_url", support_url, required=False)
         self.author = author
         self.contact = contact
         self.publisher = publisher
+        self.copyright = copyright
         self.support_url = support_url
 
         if compatible_wallets is None:

@@ -9,6 +9,7 @@ class TestMetadataConfig(TestCase):
         self.fields = {
             **self.required,
             "publisher": "Ledger",
+            "copyright": "(c) 2026 Ledger SAS",
             "support_url": "https://support.ledger.com",
             "compatible_wallets": ["Ledger Wallet"],
         }
@@ -23,6 +24,7 @@ class TestMetadataConfig(TestCase):
         self.assertEqual(config.author, "Ledger")
         self.assertEqual(config.contact, "support@ledger.com")
         self.assertIsNone(config.publisher)
+        self.assertIsNone(config.copyright)
         self.assertIsNone(config.support_url)
         self.assertIsNone(config.compatible_wallets)
 
@@ -46,6 +48,10 @@ class TestMetadataConfig(TestCase):
             MetadataConfig(author=3, contact="support@ledger.com")
         with self.assertRaises(ValueError):
             MetadataConfig(**self.required, publisher=3)
+        with self.assertRaises(ValueError):
+            MetadataConfig(**self.required, copyright=3)
+        with self.assertRaises(ValueError):
+            MetadataConfig(**self.required, copyright="")
 
     def test___init__nok_wallets_type(self):
         with self.assertRaises(ValueError):
@@ -55,7 +61,7 @@ class TestMetadataConfig(TestCase):
 
     def test___init__nok_unknown_key(self):
         with self.assertRaises(TypeError):
-            MetadataConfig(**self.required, copyright="(c) Ledger")
+            MetadataConfig(**self.required, license="MIT")
 
     def test_json(self):
         self.assertEqual(MetadataConfig(**self.fields).json, self.fields)
