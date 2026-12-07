@@ -95,8 +95,8 @@ class TestAppRepository(TestCase):
         self.assertListEqual(app_repo._variant_values, [])
 
     def test__set_variants_rust(self):
-        # Only the `default` feature and the `variant_`-prefixed features are
-        # considered app variants; other features are ignored.
+        # Standard build uses the binary/package name; `variant_`-prefixed
+        # features append `<bin_name>-<suffix>`, and other features are ignored.
         self._set_makefile(
             "[package]\n"
             'name = "app-boilerplate-rust"\n'
@@ -114,7 +114,30 @@ class TestAppRepository(TestCase):
         self.assertIsNone(app_repo._set_variants())
 
         self.assertEqual(app_repo._variant_param, "--features")
-        self.assertListEqual(app_repo._variant_values, ["default", "variant_testnet", "variant_betanet"])
+        self.assertListEqual(
+            app_repo._variant_values,
+            ["app-boilerplate-rust", "app-boilerplate-rust-testnet", "app-boilerplate-rust-betanet"],
+        )
+
+    def test__set_variants_rust_explicit_bin_name(self):
+        # Explicit [[bin]] name takes precedence over [package].name.
+        self._set_makefile(
+            "[package]\n"
+            'name = "pkg-name"\n'
+            "\n"
+            "[[bin]]\n"
+            'name = "sui"\n'
+            'path = "bin-src/main.rs"\n'
+            "\n"
+            "[features]\n"
+            'variant_testnet = ["ledger_device_sdk/variant_0"]\n'
+        )
+        app_repo = self._get_repo(is_rust=True)
+
+        self.assertIsNone(app_repo._set_variants())
+
+        self.assertEqual(app_repo._variant_param, "--features")
+        self.assertListEqual(app_repo._variant_values, ["sui", "sui-testnet"])
 
     def test__set_variants_rust_no_feature(self):
         self._set_makefile('[package]\nname = "app-boilerplate-rust"\n')
@@ -122,8 +145,8 @@ class TestAppRepository(TestCase):
 
         self.assertIsNone(app_repo._set_variants())
 
-        self.assertIsNone(app_repo._variant_param)
-        self.assertListEqual(app_repo._variant_values, [])
+        self.assertEqual(app_repo._variant_param, "--features")
+        self.assertListEqual(app_repo._variant_values, ["app-boilerplate-rust"])
 
     def test__set_variants_rust_invalid_toml(self):
         self._set_makefile("not [ valid toml")
@@ -134,9 +157,18 @@ class TestAppRepository(TestCase):
         self.assertIsNone(app_repo._variant_param)
         self.assertListEqual(app_repo._variant_values, [])
 
+    def test__set_variants_rust_no_package(self):
+        # Virtual workspace manifest without [package] or [[bin]] has no variants.
+        self._set_makefile('[workspace]\nmembers = ["app"]\n')
+        app_repo = self._get_repo(is_rust=True)
+
+        self.assertIsNone(app_repo._set_variants())
+
+        self.assertIsNone(app_repo._variant_param)
+        self.assertListEqual(app_repo._variant_values, [])
+
     def test__set_variants_rust_no_variant_feature(self):
-        # Features that are neither `default` nor `variant_`-prefixed are not
-        # variants, so nothing should be detected.
+        # Non-variant features are ignored, leaving only the standard build.
         self._set_makefile(
             "[package]\n"
             'name = "app-boilerplate-rust"\n'
@@ -149,8 +181,8 @@ class TestAppRepository(TestCase):
 
         self.assertIsNone(app_repo._set_variants())
 
-        self.assertIsNone(app_repo._variant_param)
-        self.assertListEqual(app_repo._variant_values, [])
+        self.assertEqual(app_repo._variant_param, "--features")
+        self.assertListEqual(app_repo._variant_values, ["app-boilerplate-rust"])
 
 
 class TestAppRepositoryContents(TestCase):

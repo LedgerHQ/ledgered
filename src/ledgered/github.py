@@ -16,15 +16,14 @@ from ledgered.manifest.cmake import cmake_tokens, is_ledger_app, ledger_app_star
 LEDGER_ORG_NAME = "ledgerhq"
 APP_PLUGIN_PREFIX = "app-plugin-"
 
-# Rust applications declare their variants as Cargo features. Only two kinds of
-# features are considered app variants: the `default` one (the standard build)
-# and every feature whose name is prefixed with `variant_`. All other features
-# are regular Cargo features and are not app variants. The feature name is what
-# `cargo build --features <name>` expects, so it is kept as-is as the variant
-# value. There is no `PARAM=value` notion as for C apps (`make COIN=...`);
-# variants are selected through Cargo's `--features` flag.
+# Rust applications declare extra variants as Cargo features prefixed with
+# `variant_`. Variant names match the `hsm-publish` path naming: `<bin_name>`
+# for the standard build (using `[[bin]][0].name` when declared, else
+# `[package].name`), and `<bin_name>-<name>` for each `variant_<name>` feature.
+# All other features are regular Cargo features and are not app variants.
+# There is no `PARAM=value` notion as for C apps (`make COIN=...`); variants
+# are selected through Cargo's `--features` flag.
 RUST_VARIANT_PARAM = "--features"
-RUST_VARIANT_DEFAULT = "default"
 RUST_VARIANT_PREFIX = "variant_"
 
 # C apps: `CMakeLists.txt` if it calls `ledger_app()`, else `Makefile`
@@ -175,29 +174,45 @@ class AppRepository(PyRepository.Repository):
     def _set_rust_variants(self) -> None:
         """Extracts the variants from the app Cargo.toml.
 
-        Only the `default` feature (the standard build) and the features whose
-        name is prefixed with `variant_` are considered app variants. Any other
-        feature is a regular Cargo feature and is not a variant, ex:
+        The standard build is named after the Cargo binary target (`[[bin]][0].name`
+        if declared, otherwise `[package].name`). Each feature prefixed with
+        `variant_` produces an additional `<bin_name>-<name>` variant matching the
+        `hsm-publish` folder name; all other features are ignored, ex:
         ```
+        [package]
+        name = "zcash"
+
         [features]
-        default = ["ledger_device_sdk/nano_nbgl"]  # variant (standard build)
-        debug = ["ledger_device_sdk/debug"]        # not a variant
-        variant_testnet = ["ledger_device_sdk/variant_0"]  # variant
-        variant_betanet = ["ledger_device_sdk/variant_1"]  # variant
+        default = ["ledger_device_sdk/nano_nbgl"]          # standard build -> "zcash"
+        debug = ["ledger_device_sdk/debug"]                # not a variant
+        variant_testnet = ["ledger_device_sdk/variant_0"]  # -> "zcash-testnet"
+        variant_betanet = ["ledger_device_sdk/variant_1"]  # -> "zcash-betanet"
         ```
         """
         try:
             cargo = tomli.loads(self.build_file)
         except tomli.TOMLDecodeError:
             return
-        variants = [
-            feature
-            for feature in cargo.get("features", {})
-            if feature == RUST_VARIANT_DEFAULT or feature.startswith(RUST_VARIANT_PREFIX)
-        ]
-        if variants:
-            self._variant_param = RUST_VARIANT_PARAM
-            self._variant_values = variants
+
+        bins = cargo.get("bin")
+        bin_name = None
+        if isinstance(bins, list) and bins and isinstance(bins[0], dict):
+            bin_name = bins[0].get("name")
+        if not isinstance(bin_name, str) or not bin_name:
+            package = cargo.get("package")
+            bin_name = package.get("name") if isinstance(package, dict) else None
+        if not isinstance(bin_name, str) or not bin_name:
+            return
+
+        variants = [bin_name]
+        for feature in cargo.get("features", {}):
+            if feature.startswith(RUST_VARIANT_PREFIX):
+                suffix = feature.removeprefix(RUST_VARIANT_PREFIX)
+                if suffix:
+                    variants.append(f"{bin_name}-{suffix}")
+
+        self._variant_param = RUST_VARIANT_PARAM
+        self._variant_values = variants
 
     def _set_cmake_variants(self) -> None:
         """Extracts the variants from the app CMakeLists.txt, ex:
