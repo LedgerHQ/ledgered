@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.20.0]
+
+### Changed
+
+- `AppRepository.variants`: Rust app variants now use the binary name (`[[bin]][0].name`, falling back to `[package].name`) for the standard build and `<bin_name>-<suffix>` for `variant_<suffix>` features instead of `"default"` and raw feature names
+
 ## [0.19.0]
 
 ### Added
