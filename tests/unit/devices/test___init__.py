@@ -57,6 +57,16 @@ class TestDevices(TestCase):
         self.assertEqual(device.name, "nanosp")
         self.assertEqual(device.sdk_name, "nanos+")
 
+    def test_get_by_name_atom(self):
+        for name in ("atom", "apollo"):
+            device = Devices.get_by_name(name)
+            self.assertEqual(device.type, DeviceType.ATOM)
+            self.assertEqual(device.name, "atom")
+            self.assertEqual(device.sdk_name, "apollo")
+            self.assertTrue(device.touchable)
+            self.assertFalse(device.is_nano)
+            self.assertEqual(device.resolution, Resolution(x=1080, y=2392))
+
     def test_get_by_name_nok(self):
         with self.assertRaises(KeyError):
             Devices.get_by_name("non existent")
