@@ -27,10 +27,10 @@ class TestManifest(TestCase):
 
     def test___init__metadata(self):
         app = {"sdk": "c", "devices": ["flex"], "build_directory": ""}
-        metadata = {"author": "Ledger", "contact": "support@ledger.com", "compatible_wallets": ["Ledger Wallet"]}
+        metadata = {"contact": "support@ledger.com", "compatible_wallets": ["Ledger Wallet"]}
         manifest = Manifest(app, metadata=metadata)
         assert manifest.metadata is not None
-        self.assertEqual(manifest.metadata.author, "Ledger")
+        self.assertEqual(manifest.metadata.contact, "support@ledger.com")
         self.assertEqual(manifest.metadata.compatible_wallets, ["Ledger Wallet"])
         self.assertIsNone(Manifest(app).metadata)
 
@@ -75,29 +75,33 @@ class TestManifest(TestCase):
     def test_check_ok(self):
         Manifest.from_path(TEST_MANIFEST_DIRECTORY).check(TEST_MANIFEST_DIRECTORY)
 
-    def _check_c(self, files: dict[str, str]) -> None:
+    def _check_c(self, files: dict[str, str]) -> str:
         with tempfile.TemporaryDirectory() as directory:
             for name, content in files.items():
                 (Path(directory) / name).write_text(content)
             manifest = Manifest.from_path(TEST_MANIFEST_DIRECTORY)
             manifest.app.sdk = "c"
             manifest.check(directory)
+            return manifest.build_system(directory)
 
     def test_check_c_cmake(self):
-        self._check_c({"CMakeLists.txt": "ledger_app()"})
+        self.assertEqual(self._check_c({"CMakeLists.txt": "ledger_app()"}), "cmake")
 
     def test_check_c_cmake_and_makefile(self):
-        self._check_c({"CMakeLists.txt": "ledger_app()", "Makefile": ""})
+        self.assertEqual(self._check_c({"CMakeLists.txt": "ledger_app()", "Makefile": ""}), "cmake")
 
     def test_check_c_makefile(self):
-        self._check_c({"Makefile": ""})
+        self.assertEqual(self._check_c({"Makefile": ""}), "Makefile")
 
     def test_check_c_cmake_without_ledger_app_and_makefile(self):
-        self._check_c({"CMakeLists.txt": "project(foo)", "Makefile": ""})
+        self.assertEqual(self._check_c({"CMakeLists.txt": "project(foo)", "Makefile": ""}), "Makefile")
 
     def test_check_c_cmake_without_ledger_app_nok(self):
         with self.assertRaises(AssertionError):
             self._check_c({"CMakeLists.txt": "project(foo)"})
+
+    def test_build_system_rust(self):
+        self.assertEqual(Manifest.from_path(TEST_MANIFEST_DIRECTORY).build_system(TEST_MANIFEST_DIRECTORY), "cargo")
 
     def test_check_nok(self):
         with self.assertRaises(AssertionError):

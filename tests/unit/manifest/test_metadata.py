@@ -5,11 +5,10 @@ from ledgered.manifest.metadata import MetadataConfig
 
 class TestMetadataConfig(TestCase):
     def setUp(self):
-        self.required = {"author": "Ledger", "contact": "support@ledger.com"}
+        self.required = {"contact": "support@ledger.com"}
         self.fields = {
             **self.required,
             "publisher": "Ledger",
-            "copyright": "(c) 2026 Ledger SAS",
             "support_url": "https://support.ledger.com",
             "compatible_wallets": ["Ledger Wallet"],
         }
@@ -21,37 +20,29 @@ class TestMetadataConfig(TestCase):
 
     def test___init__required_only(self):
         config = MetadataConfig(**self.required)
-        self.assertEqual(config.author, "Ledger")
         self.assertEqual(config.contact, "support@ledger.com")
         self.assertIsNone(config.publisher)
-        self.assertIsNone(config.copyright)
         self.assertIsNone(config.support_url)
         self.assertIsNone(config.compatible_wallets)
 
     def test___init__nok_missing_required(self):
         with self.assertRaises(TypeError):
-            MetadataConfig(author="Ledger")
-        with self.assertRaises(TypeError):
-            MetadataConfig(contact="support@ledger.com")
+            MetadataConfig(publisher="Ledger")
 
     def test___init__nok_empty_required(self):
         with self.assertRaises(ValueError):
-            MetadataConfig(author="", contact="support@ledger.com")
+            MetadataConfig(contact="")
 
     def test___init__nok_contact_not_email(self):
         for contact in ("https://support.ledger.com", "support", "support@ledger", "a b@ledger.com"):
             with self.assertRaises(ValueError):
-                MetadataConfig(author="Ledger", contact=contact)
+                MetadataConfig(contact=contact)
 
     def test___init__nok_string_type(self):
         with self.assertRaises(ValueError):
-            MetadataConfig(author=3, contact="support@ledger.com")
+            MetadataConfig(contact=3)
         with self.assertRaises(ValueError):
             MetadataConfig(**self.required, publisher=3)
-        with self.assertRaises(ValueError):
-            MetadataConfig(**self.required, copyright=3)
-        with self.assertRaises(ValueError):
-            MetadataConfig(**self.required, copyright="")
 
     def test___init__nok_wallets_type(self):
         with self.assertRaises(ValueError):
@@ -62,6 +53,14 @@ class TestMetadataConfig(TestCase):
     def test___init__nok_unknown_key(self):
         with self.assertRaises(TypeError):
             MetadataConfig(**self.required, license="MIT")
+
+    def test___init__deprecated_keys_ignored(self):
+        with self.assertLogs(level="WARNING") as logs:
+            config = MetadataConfig(**self.required, author="Ledger", copyright="(c) 2026 Ledger SAS")
+        self.assertEqual(len(logs.records), 2)
+        self.assertFalse(hasattr(config, "author"))
+        self.assertFalse(hasattr(config, "copyright"))
+        self.assertNotIn("author", config.json)
 
     def test_json(self):
         self.assertEqual(MetadataConfig(**self.fields).json, self.fields)

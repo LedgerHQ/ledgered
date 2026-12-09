@@ -42,7 +42,6 @@ test_with_feature_activated = "TEST_FLAG_TO_SET=1"
 directory = "./unit-tests/"
 
 [metadata]
-author = "Ledger"
 contact = "support@ledger.com"
 compatible_wallets = ["Ledger Wallet"]
 
@@ -68,7 +67,7 @@ testing_with_prod = [
 | `[app]`                    | yes      | `sdk` (`C` or `Rust`), `build_directory` (where the `Makefile` / `CMakeLists.txt` / `Cargo.toml` is), `devices`                                  |
 | `[use_cases]`              | no       | `<use_case> = "<options>"`: make variables for C apps (`DEBUG=1`), Cargo options for Rust apps. `default` is implicit (no option) |
 | `[unit_tests]`             | no       | `directory`                                                                                                                   |
-| `[metadata]`               | no       | `author`, `contact` (email address), required; `publisher`, `copyright`, `support_url`, `compatible_wallets` (list), optional. Unknown fields are rejected |
+| `[metadata]`               | no       | `contact` (email address), required; `publisher`, `support_url`, `compatible_wallets` (list), optional. `author` and `copyright` are deprecated and ignored (set in the CMake `ledger_app()` call). Other unknown fields are rejected |
 | `[pytest.<name>]`          | no       | `directory` (contains a `conftest.py`), `self_use_case` (use case to build the app with for these tests)                      |
 | `[pytest.<name>.dependencies]` | no   | `<scenario> = [{url, ref, use_case}, ...]`: apps to sideload for the tests                                                    |
 
@@ -96,6 +95,7 @@ Manifest values take precedence over workflow inputs, except `devices`, which is
 ```sh
 ledger-manifest ledger_app.toml -os -od    # outputs the SDK and the devices
 ledger-manifest ledger_app.toml -c .       # checks the manifest against the given directory
+ledger-manifest ledger_app.toml --get-build-system  # outputs cmake, Makefile or cargo
 ledger-manifest app-boilerplate -u -od -j  # fetches the manifest from GitHub, outputs as JSON
 ```
 

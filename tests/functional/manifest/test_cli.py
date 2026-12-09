@@ -1,5 +1,7 @@
+import tempfile
 from argparse import ArgumentParser, Namespace
 from json import loads
+from pathlib import Path
 from unittest import TestCase
 from unittest.mock import MagicMock, patch
 
@@ -86,6 +88,7 @@ class TestCLIMain(TestCase):
             verbose=0,
             token=None,
             output_build_directory=False,
+            get_build_system=False,
             output_sdk=False,
             output_devices=False,
             output_use_cases=None,
@@ -146,6 +149,31 @@ class TestCLIMain(TestCase):
         self.args.json = True
         self.assertIsNone(main())
         self.assertEqual(self.json, {"sdk": "c"})
+
+    def test_build_system(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "ledger_app.toml"
+            source.write_text((TEST_MANIFEST_DIRECTORY / "full_correct.toml").read_text())
+            self.args.source = source
+            self.args.get_build_system = True
+            (Path(directory) / "Makefile").write_text("")
+            self.assertIsNone(main())
+            self.assertEqual(self.text, "Makefile")
+
+            (Path(directory) / "CMakeLists.txt").write_text("ledger_app()")
+            self.args.json = True
+            self.assertIsNone(main())
+            self.assertEqual(self.json, {"build_system": "cmake"})
+
+    def test_build_system_url(self):
+        app_repository = MagicMock(build_system="cmake")
+        with patch("ledgered.manifest.cli.GitHubLedgerHQ") as gh_mock:
+            gh_mock().get_app.return_value = app_repository
+            self.args.source = "app-boilerplate"
+            self.args.url = True
+            self.args.get_build_system = True
+            self.assertIsNone(main())
+        self.assertEqual(self.text, "cmake")
 
     def test_full_text(self):
         self.args.output_sdk = True

@@ -6,7 +6,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import cast
 
-from ..github import GitHubLedgerHQ
+from ..github import AppRepository, GitHubLedgerHQ
 from .constants import MANIFEST_FILE_NAME
 from .manifest import Manifest
 from .tests import PyTestsConfig, TestsConfig
@@ -95,6 +95,13 @@ def set_parser() -> ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--get-build-system",
+        required=False,
+        action="store_true",
+        default=False,
+        help="outputs the build system of the application: 'cmake', 'Makefile' or 'cargo'",
+    )
+    parser.add_argument(
         "-od",
         "--output-devices",
         required=False,
@@ -179,9 +186,11 @@ def main() -> None:  # pragma: no cover
 
     logger.info("Loading the manifest")
     repo_manifest: Manifest
+    app_repository: AppRepository | None = None
     if args.url:
         gh_ledger = GitHubLedgerHQ() if args.token is None else GitHubLedgerHQ(args.token)
-        repo_manifest = gh_ledger.get_app(str(args.source)).manifest
+        app_repository = gh_ledger.get_app(str(args.source))
+        repo_manifest = app_repository.manifest
     else:
         assert args.source.is_file(), f"'{args.source.resolve()}' does not appear to be a file."
         manifest = args.source.resolve()
@@ -200,6 +209,12 @@ def main() -> None:  # pragma: no cover
 
     if args.output_build_directory:
         display_content["build_directory"] = str(repo_manifest.app.build_directory)
+
+    if args.get_build_system:
+        if app_repository is not None:
+            display_content["build_system"] = app_repository.build_system
+        else:
+            display_content["build_system"] = repo_manifest.build_system(args.source.resolve().parent)
 
     if args.output_sdk:
         display_content["sdk"] = repo_manifest.app.sdk
