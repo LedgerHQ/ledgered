@@ -230,15 +230,18 @@ class TestAppRepositoryContents(TestCase):
         self._mock_manifest(is_rust=False, build_directory=Path("app"))
         self.repo.get_contents.return_value = make_content("")
         self.assertEqual(self.repo.build_file_path, Path("app/Makefile"))
+        self.assertEqual(self.repo.build_system, "Makefile")
 
     def test_build_file_path_cmake(self):
         self._mock_manifest(is_rust=False, build_directory=Path("app"))
         self.repo.get_contents.side_effect = [make_content("ledger_app()")]
         self.assertEqual(self.repo.build_file_path, Path("app/CMakeLists.txt"))
+        self.assertEqual(self.repo.build_system, "cmake")
 
     def test_build_file_path_rust(self):
         self._mock_manifest(is_rust=True, build_directory=Path("app"))
         self.assertEqual(self.repo.build_file_path, Path("app/Cargo.toml"))
+        self.assertEqual(self.repo.build_system, "cargo")
 
     def test_build_file(self):
         self._mock_manifest(is_rust=False, build_directory=Path("some/dir"))

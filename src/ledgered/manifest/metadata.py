@@ -3,7 +3,11 @@ from dataclasses import dataclass
 
 from ledgered.serializers import Jsonable, JsonList
 
+from .utils import getLogger
+
 EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+# Moved to the CMake `ledger_app()` call
+DEPRECATED_KEYS = ("author", "copyright")
 
 
 def _check_string(key: str, value: object, required: bool) -> None:
@@ -17,33 +21,30 @@ def _check_string(key: str, value: object, required: bool) -> None:
 
 @dataclass
 class MetadataConfig(Jsonable):
-    author: str
     contact: str
     publisher: str | None
-    copyright: str | None
     support_url: str | None
     compatible_wallets: JsonList | None
 
     def __init__(
         self,
-        author: str,
         contact: str,
         publisher: str | None = None,
-        copyright: str | None = None,
         support_url: str | None = None,
         compatible_wallets: list[str] | None = None,
+        **deprecated: object,
     ) -> None:
-        _check_string("author", author, required=True)
+        for key in deprecated:
+            if key not in DEPRECATED_KEYS:
+                raise TypeError(f"MetadataConfig got an unexpected keyword argument '{key}'")
+            getLogger().warning("Metadata '%s' is deprecated and ignored, set it in the CMake `ledger_app()` call", key)
         _check_string("contact", contact, required=True)
         if not EMAIL_PATTERN.match(contact):
             raise ValueError(f"Metadata 'contact = {contact}' should be an email address")
         _check_string("publisher", publisher, required=False)
-        _check_string("copyright", copyright, required=False)
         _check_string("support_url", support_url, required=False)
-        self.author = author
         self.contact = contact
         self.publisher = publisher
-        self.copyright = copyright
         self.support_url = support_url
 
         if compatible_wallets is None:

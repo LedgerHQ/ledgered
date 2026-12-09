@@ -12,6 +12,7 @@ from github.GithubException import GithubException
 
 from ledgered.manifest import MANIFEST_FILE_NAME, Manifest
 from ledgered.manifest.cmake import cmake_tokens, is_ledger_app, ledger_app_start
+from ledgered.manifest.constants import BUILD_SYSTEMS
 
 LEDGER_ORG_NAME = "ledgerhq"
 APP_PLUGIN_PREFIX = "app-plugin-"
@@ -115,6 +116,11 @@ class AppRepository(PyRepository.Repository):
                 break
         assert self._build_file is not None
         return self._build_file
+
+    @property
+    def build_system(self) -> str:
+        """`cargo`, `cmake` or `Makefile`."""
+        return BUILD_SYSTEMS[self.build_file_path.name]
 
     @property
     def makefile_path(self) -> Path:

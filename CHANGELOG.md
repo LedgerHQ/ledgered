@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.0]
+
+### Added
+
+- `ledger-manifest --get-build-system`: outputs the app build system (`cmake`, `Makefile` or `cargo`)
+- `Manifest.build_file`, `Manifest.build_system` and `AppRepository.build_system`
+
+### Deprecated
+
+- Manifest: `[metadata]` `author` and `copyright` are ignored (with a warning), they belong to the CMake `ledger_app()` call
+
 ## [0.20.0]
 
 ### Changed
