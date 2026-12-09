@@ -15,6 +15,7 @@ class DeviceType(IntEnum):
     FLEX = auto()
     APEX_P = auto()
     APEX_M = auto()
+    ATOM = auto()
 
 
 @dataclass

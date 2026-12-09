@@ -5,5 +5,6 @@
     {"type": "flex", "resolution": {"x": 480, "y": 600}},
     {"type": "stax", "resolution": {"x": 400, "y": 670}},
     {"type": "apex_p", "resolution": {"x": 300, "y": 400}},
-    {"type": "apex_m", "resolution": {"x": 300, "y": 400}}
+    {"type": "apex_m", "resolution": {"x": 300, "y": 400}},
+    {"type": "atom", "resolution": {"x": 1080, "y": 2392}, "names": ["apollo"], "_sdk_name": "apollo"}
 ]
