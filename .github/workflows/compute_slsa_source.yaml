@@ -1,0 +1,18 @@
+name: SLSA source provenance
+
+on:
+  push:
+    branches:
+      - master
+    tags:
+      - "**"
+
+permissions: {}
+
+jobs:
+  slsa-source:
+    name: Compute SLSA source provenance
+    permissions:
+      contents: write
+      id-token: write
+    uses: slsa-framework/actions/.github/workflows/compute_slsa_source.yml@319b4deaa17afa912337a6f797b78fbe611eaf0a # v0.2.3
